@@ -1,6 +1,11 @@
 import streamlit as st
 import os
 from pathlib import Path
+import requests
+import json
+from dotenv import load_dotenv
+
+load_dotenv()
 
 # Set page configuration
 st.set_page_config(page_title="Project Explorer", page_icon="📊", layout="wide")
@@ -22,7 +27,7 @@ if st.button("Scan Project"):
     if not project_path_input.strip():
         st.error("Please enter a project folder path.")
         st.stop()
-    
+      
     project_path = Path(project_path_input.strip())
     
     # Validate that path exists and is a directory
@@ -133,6 +138,70 @@ if st.button("Scan Project"):
         st.error(f"Permission denied when accessing the path '{project_path}'.")
     except Exception as e:
         st.error(f"An unexpected error occurred: {str(e)}")
+
+
+# Real AI-powered project explanation
+if st.session_state.project_results:
+    st.markdown("### AI-Powered Project Explanation")
+
+    if st.button("Generate AI Project Explanation"):
+        api_key = os.getenv("OPENROUTER_API_KEY")
+
+        if not api_key:
+            st.error("API key not found. Please check your .env file.")
+        else:
+            project_data = {
+                "folder_structure": st.session_state.project_results.get("folder_tree", {}),
+                "important_files": {
+                    name: info.get("type", "")
+                    for name, info in st.session_state.project_results.get("important_files", {}).items()
+                }
+            }
+
+            prompt = (
+                "Explain this project structure to a beginner in simple English. "
+                "Describe what the project might do, explain the important files, "
+                "and suggest which files a beginner should explore first. "
+                "Use only the information provided. Do not assume details "
+                "that cannot be known from the folder structure.\n\n"
+                + json.dumps(project_data, indent=2)
+            )
+
+            headers = {
+                "Authorization": f"Bearer {api_key}",
+                "Content-Type": "application/json"
+            }
+
+            payload = {
+                "model": "openrouter/free",
+                "messages": [
+                    {
+                        "role": "user",
+                        "content": prompt
+                    }
+                ]
+            }
+
+            try:
+                with st.spinner("AI is analyzing your project..."):
+                    response = requests.post(
+                        "https://openrouter.ai/api/v1/chat/completions",
+                        headers=headers,
+                        json=payload,
+                        timeout=60
+                    )
+                    response.raise_for_status()
+                    result = response.json()
+                    explanation = result["choices"][0]["message"]["content"]
+
+                st.markdown("#### AI Explanation")
+                st.write(explanation)
+
+            except requests.exceptions.RequestException as error:
+                st.error(f"OpenRouter connection or API error: {error}")
+            except (KeyError, IndexError, ValueError):
+                st.error("The AI returned an unexpected response. Please try again.")
+
 
 # Show previous scan results if any
 if st.session_state.project_results:
